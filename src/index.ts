@@ -4,6 +4,7 @@ import React from "react";
 import App from "./app.js";
 import "./db.js";
 import { client } from "./client.js";
+import { startNotifications } from "./notifications.js";
 
 async function main() {
   if (!process.stdout.isTTY) {
@@ -18,11 +19,13 @@ async function main() {
   // Unsupported terminals are untouched after the query timeout.
   const instance = render(React.createElement(App), { kittyKeyboard: { mode: "auto" } });
 
+  const stopNotifications = startNotifications();
   client.start();
 
   try {
     await instance.waitUntilExit();
   } finally {
+    stopNotifications();
     client.stop();
     instance.unmount();
     leaveAltScreen();

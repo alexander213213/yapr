@@ -17,6 +17,7 @@ import { isBlocked, isEditingText } from "./editMode.js";
 import { socketBus } from "./eventStore.js";
 import { findUserStmt, getGroupCache, groupIdFromThreadKey, groupRecipientCount, groupThreadKey, openChat } from "./store.js";
 import { messageSizeError } from "./messageLimits.js";
+import { notifier } from "./notifications.js";
 
 
 
@@ -169,7 +170,14 @@ export default memo(function App() {
     }, [stdout])
     
 
+    // A chat only counts as watched while it is actually on screen.
+    useEffect(() => {
+        notifier.setOpenThread(view === "chat" ? contactInfo?.peerId : undefined)
+    }, [contactInfo, view])
+
     useInput((input, key) => {
+        // Any key, in any view: the user is at the keyboard.
+        notifier.noteActivity()
         if (view !== "chat" || showContactModal) return
         // Letter shortcuts stand down while a text field is edited anywhere
         // or a modal owns the screen (Ink broadcasts to every handler).

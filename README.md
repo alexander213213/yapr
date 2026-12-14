@@ -160,6 +160,21 @@ The last one out dissolves the group.
 - **Removed members** keep whatever is already on their device — like any messenger,
   leaving removes future messages, not the past.
 
+## Notifications
+
+New messages raise a system notification, except in the chat you're actively typing in.
+A burst (e.g. an offline inbox replay) collapses into one. Toggle them, and message-text
+preview (off by default, so text stays out of the OS notification history), in Settings (`s`).
+
+| OS | Uses | Setup |
+|---|---|---|
+| Windows | built-in toasts via `powershell.exe` | none (shown as "Windows PowerShell") |
+| macOS | `osascript` | none; allow your terminal in System Settings → Notifications |
+| Linux / BSD | `notify-send` | `libnotify-bin` (Debian/Ubuntu) or `libnotify` |
+| Android (Termux) | `termux-notification` | install the Termux:API app, then `pkg install termux-api` |
+
+If the notifier is missing or fails, yapr rings the terminal bell instead.
+
 ## Troubleshooting
 
 - `yapr needs an interactive terminal` — run in a real terminal, not a pipe.
