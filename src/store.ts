@@ -438,6 +438,9 @@ export const DEFAULT_SETTINGS = {
   share_nickname_dms: "0",
   theme: "moss",
   time_format: "12",
+  notifications: "1",
+  // Off by default: message text would otherwise land in the OS notification history.
+  notify_preview: "0",
   // Internal (never shown in Settings UI): group ids with an unfinished
   // history backfill, so a restart mid-sync resumes instead of stalling.
   history_sync_pending: "[]",

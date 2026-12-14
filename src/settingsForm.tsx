@@ -10,7 +10,7 @@ import { useEditMode } from "./editMode.js";
 
 type Row =
   | { kind: "text"; key: "nickname"; label: string }
-  | { kind: "toggle"; key: "share_nickname_gcs" | "share_nickname_dms"; label: string }
+  | { kind: "toggle"; key: "share_nickname_gcs" | "share_nickname_dms" | "notifications" | "notify_preview"; label: string }
   | { kind: "cycle"; key: "time_format"; label: string }
   | { kind: "action"; key: "theme"; label: string }
   | { kind: "reset"; key: "reset"; label: string };
@@ -21,6 +21,8 @@ const ROWS: Row[] = [
   { kind: "toggle", key: "share_nickname_dms", label: "Reveal nickname to new DMs" },
   { kind: "action", key: "theme", label: "Theme" },
   { kind: "cycle", key: "time_format", label: "Time format" },
+  { kind: "toggle", key: "notifications", label: "Notifications" },
+  { kind: "toggle", key: "notify_preview", label: "Show message text in notifications" },
   { kind: "reset", key: "reset", label: "Reset account" },
 ];
 
@@ -47,6 +49,8 @@ export default memo(function SettingsForm({
     share_nickname_dms: getSetting("share_nickname_dms"),
     theme: getSetting("theme"),
     time_format: getSetting("time_format"),
+    notifications: getSetting("notifications"),
+    notify_preview: getSetting("notify_preview"),
     history_sync_pending: getSetting("history_sync_pending"),
     history_full_sync: getSetting("history_full_sync"),
   });
