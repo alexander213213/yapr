@@ -119,6 +119,8 @@ emphasis ramp ordered brightest-first, so `$C1` always outshines `$C3`.
 The sidebar holds **open chats**; **Contacts** (`c`) holds everyone. There you can start
 a chat, rename, delete, or add by ID. Add contacts by their server user ID with any
 alias you like (IDs can't be renamed later — they anchor history; aliases can).
+From the shell, `yapr add <id> <name>` does the same and prints the line your friend
+runs to add you back.
 Unknown senders appear automatically so replies just work. Public keys are fetched
 from the server directory on demand and cached locally; if a message can't be
 decrypted you see `[encrypted message — update yapr to read it]` instead of garbage.

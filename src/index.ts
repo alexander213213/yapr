@@ -5,6 +5,7 @@ const HELP = `yapr — end-to-end encrypted terminal messenger
 
 Usage:
   yapr                     open the messenger
+  yapr add <id> <name>     save a contact (prints the command they run to add you back)
   yapr daemon install      notify about new messages while yapr is closed (starts at login)
   yapr daemon uninstall    stop background notifications
   yapr daemon status       show whether they are installed and running
@@ -45,6 +46,34 @@ async function daemonCommand(sub: string | undefined): Promise<number> {
   }
   process.stderr.write(`unknown daemon command: ${sub}\n\n${HELP}`);
   return 2;
+}
+
+/** `yapr add <id> <name...>`: saves a contact without opening the TUI. */
+async function addCommand(args: string[]): Promise<number> {
+  const [rawId, ...nameParts] = args;
+  const name = nameParts.join(" ").trim();
+  if (!rawId || !name) {
+    process.stderr.write("usage: yapr add <id> <name>\n");
+    return 2;
+  }
+  const [{ validateMemberIdInput }, store] = await Promise.all([import("./groupAddIdModal.js"), import("./store.js")]);
+  const me = store.getSessionUser();
+  const check = validateMemberIdInput(rawId, [], me?.user_id ?? "");
+  if (!check.ok) {
+    process.stderr.write(`${check.error}\n`);
+    return 1;
+  }
+  const res = store.addNewContact(check.id, name);
+  if (!res.ok) {
+    process.stderr.write(`${res.message ?? "Could not save the contact."}\n`);
+    return 1;
+  }
+  console.log(`Added ${name} (${check.id}). Open yapr to message them.`);
+  if (me) {
+    const myName = store.getSetting("nickname").trim() || "<your name>";
+    console.log(`They can add you with:  yapr add ${me.user_id} ${myName}`);
+  }
+  return 0;
 }
 
 async function runTui(): Promise<void> {
@@ -103,6 +132,7 @@ async function main() {
   const [cmd, sub] = process.argv.slice(2);
   if (cmd === "--version" || cmd === "-v") return void console.log(version());
   if (cmd === "--help" || cmd === "-h") return void process.stdout.write(HELP);
+  if (cmd === "add") process.exit(await addCommand(process.argv.slice(3)));
   if (cmd === "daemon") {
     const code = await daemonCommand(sub);
     if (code >= 0) process.exit(code);
