@@ -5,6 +5,7 @@ import {
   createNotifier,
   detectPlatform,
   shouldNotify,
+  takeFocusReports,
   summarize,
   type Command,
   type Pending,
@@ -84,6 +85,23 @@ describe("shouldNotify", () => {
     // Open but idle (terminal in the background): still notify.
     expect(shouldNotify("u1", { ...base, lastActivity: base.now - ACTIVE_WINDOW_MS })).toBe(true);
     expect(shouldNotify("u2", { ...base, enabled: false, lastActivity: 0 })).toBe(false);
+  });
+
+  it("with focus reports, notifies for the open chat only while the terminal is in the background", () => {
+    const typing = { ...base, lastActivity: base.now - 1000 };
+    expect(shouldNotify("u1", { ...typing, focused: false })).toBe(true);
+    expect(shouldNotify("u1", { ...base, focused: true, lastActivity: 0 })).toBe(false);
+    expect(shouldNotify("u2", { ...typing, focused: true })).toBe(true);
+  });
+});
+
+describe("takeFocusReports", () => {
+  it("strips focus reports and keeps the last one", () => {
+    expect(takeFocusReports("hi")).toEqual({ rest: "hi" });
+    expect(takeFocusReports("\x1b[O")).toEqual({ rest: "", focused: false });
+    expect(takeFocusReports("a\x1b[O\x1b[Ib")).toEqual({ rest: "ab", focused: true });
+    // Real keys starting with ESC [ stay untouched.
+    expect(takeFocusReports("\x1b[A\x1b[13;2u")).toEqual({ rest: "\x1b[A\x1b[13;2u" });
   });
 });
 

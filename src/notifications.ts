@@ -1,5 +1,5 @@
 import { socketBus } from "./eventStore.js";
-import { createNotifier, detectPlatform, runCommand } from "./notify.js";
+import { createNotifier, detectPlatform, runCommand, takeFocusReports } from "./notify.js";
 import { displayNameFor, getGroupCache, getSetting, groupThreadKey } from "./store.js";
 
 /** The app's notifier, fed by incoming messages; the UI reports the open chat and keystrokes. */
@@ -27,5 +27,26 @@ export const notifier = createNotifier({
 export function startNotifications(): () => void {
   const onIncoming = notifier.onIncoming;
   socketBus.on("incoming_message", onIncoming);
-  return () => socketBus.off("incoming_message", onIncoming);
+
+  // Ask the terminal for focus reports and take them out of stdin before Ink
+  // reads it, so they never reach the composer as typed text.
+  // shortcut: a report split across two reads gets through as input; rare, buffer the tail if it shows up.
+  const stdin = process.stdin;
+  const read = stdin.read;
+  stdin.read = function (this: typeof stdin, size?: number) {
+    for (;;) {
+      const chunk = read.call(this, size);
+      if (typeof chunk !== "string") return chunk;
+      const { rest, focused } = takeFocusReports(chunk);
+      if (focused !== undefined) notifier.setFocused(focused);
+      if (rest) return rest;
+    }
+  } as typeof stdin.read;
+  process.stdout.write("\x1b[?1004h");
+
+  return () => {
+    socketBus.off("incoming_message", onIncoming);
+    process.stdout.write("\x1b[?1004l");
+    stdin.read = read;
+  };
 }

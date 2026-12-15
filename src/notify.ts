@@ -106,16 +106,34 @@ export function summarize(pending: Pending[], preview: boolean): { title: string
   return { title: last.threadLabel, body: oneLine(count === 1 ? line : `${many} · ${line}`) };
 }
 
-/** Someone typing in the open chat within this window is looking at it. */
+/** Without focus reports: someone typing in the open chat within this window is looking at it. */
 export const ACTIVE_WINDOW_MS = 60_000;
 
+/**
+ * The open chat is watched only while yapr's terminal has focus. `focused` is
+ * undefined until the terminal sends a focus report (some never do); recent
+ * typing stands in for it until then.
+ */
 export function shouldNotify(
   threadKey: string,
-  state: { enabled: boolean; openThread?: string | undefined; lastActivity: number; now: number }
+  state: { enabled: boolean; openThread?: string | undefined; focused?: boolean | undefined; lastActivity: number; now: number }
 ): boolean {
   if (!state.enabled) return false;
-  const watching = state.openThread === threadKey && state.now - state.lastActivity < ACTIVE_WINDOW_MS;
-  return !watching;
+  const looking = state.focused ?? state.now - state.lastActivity < ACTIVE_WINDOW_MS;
+  return !(state.openThread === threadKey && looking);
+}
+
+/** Focus reports (DECSET 1004): ESC [ I when the terminal gains focus, ESC [ O when it loses it. */
+const FOCUS_REPORT = /\x1b\[([IO])/g;
+
+/** Strips focus reports from a stdin chunk; `focused` is the last one in it, if any. */
+export function takeFocusReports(chunk: string): { rest: string; focused?: boolean } {
+  let focused: boolean | undefined;
+  const rest = chunk.replace(FOCUS_REPORT, (_, c: string) => {
+    focused = c === "I";
+    return "";
+  });
+  return focused === undefined ? { rest } : { rest, focused };
 }
 
 export type NotifierDeps = {
@@ -134,6 +152,7 @@ export function createNotifier(deps: NotifierDeps) {
   const debounceMs = deps.debounceMs ?? 800;
   let openThread: string | undefined;
   let lastActivity = 0;
+  let focused: boolean | undefined;
   let nativeWorks = true;
   let queue: Pending[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -162,9 +181,12 @@ export function createNotifier(deps: NotifierDeps) {
     noteActivity() {
       lastActivity = deps.now();
     },
+    setFocused(value: boolean) {
+      focused = value;
+    },
     onIncoming(msg: MessageRow) {
       const pending = deps.describe(msg);
-      if (!shouldNotify(pending.threadKey, { enabled: deps.enabled(), openThread, lastActivity, now: deps.now() })) return;
+      if (!shouldNotify(pending.threadKey, { enabled: deps.enabled(), openThread, focused, lastActivity, now: deps.now() })) return;
       queue.push(pending);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void flush(), debounceMs);
