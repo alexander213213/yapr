@@ -1,105 +1,57 @@
 # yapr
 
-Terminal SMS-style messenger with end-to-end encryption. This is the client;
-it talks to [yapr-server](../yapr-server), a relay that routes opaque encrypted
-envelopes it cannot read and holds them while you are offline.
+End-to-end encrypted chat in your terminal. No browser, no Electron, no phone number.
+
+<!-- TODO: demo GIF (record with vhs: https://github.com/charmbracelet/vhs) -->
+
+The relay ([yapr-server](https://github.com/alexander213213/yapr-server)) only ever
+sees sealed envelopes: it routes them and holds them while you're offline, but it
+can't read them. [How the encryption works, and its limits](https://yapr-site.vercel.app/security).
+
+## Try it
+
+Needs Node.js 22 or newer.
+
+```bash
+npx @sprunkzzz/yapr            # run once without installing
+npm install -g @sprunkzzz/yapr # or install it, then run `yapr`
+```
+
+The first launch creates your account and an encryption key on your device. No
+sign-up, no email. It connects to the public staging relay out of the box.
+
+## Your first message in 30 seconds
+
+1. Run `yapr`. Your ID is in the header; send it to a friend.
+2. Add each other from any shell:
+
+   ```bash
+   yapr add 123456789012 Alice
+   ```
+
+   It prints the exact line your friend runs to add you back.
+3. Open `yapr`, press `c` for Contacts, pick Alice, press `Enter`, type, press `Enter`.
+
+Then compare **safety numbers** once (press `i` in the chat), in person or on a
+call, so you know nobody in between swapped a key. See [Contacts and keys](#contacts-and-keys).
 
 ## Features
 
-- **End-to-end encrypted** — X25519 + AES-256-GCM per message (stdlib only, no extra
-  crypto deps). The server and the network see ciphertext only; plaintext lives on
-  your device alone.
-- **SMS-like reliability** — persistent outbox with automatic resend (same IDs, so the
-  server dedupes), offline inbox replay with paging, delivery acks and read receipts
-  (`…` sending → `✓` sent → `✓✓` read).
-- **Terminal UI** — sidebar chats with unread badges, chat bubbles, scrollback,
-  contacts browser, group threads with sender names and seen-by ticks, details pane
-  (`i`), online (`●`) / offline (`○`) indicator, server errors as transient toasts.
-  Reconnects with backoff and keeps retrying, always showing the latest retry
-  reason under the header so a dead server never looks like a hang.
-- **Group chats** — creator-admin groups up to 50, pairwise E2EE per member, offline
-  replay, per-member read tracking, nicknames (advertised or local-only), and
-  automatic silent history backfill for newcomers.
-- **Durable local data** — SQLite in your OS data dir (survives npm updates) plus a
-  device identity key. Automatic schema migrations.
+- **End-to-end encrypted**: X25519 + AES-256-GCM per message, Node's standard
+  library only. The relay's TLS key is pinned, and safety numbers catch swapped keys.
+- **Reliable like SMS**: an outbox that resends until delivered, offline inbox
+  replay, and receipts (`…` sending, `✓` sent, `✓✓` read).
+- **Group chats** of up to 50, sealed per member, with shared nicknames and history
+  that backfills for people who join later.
+- **Notifications**, including while yapr is closed (`yapr daemon install`).
+- **Themes**: twelve, including `nord`, `gruvbox`, `dracula` and a high-contrast one.
+- **Your data stays local**: SQLite in your OS data dir, kept across updates.
 
-## Requirements
+## Keys
 
-- Node.js ≥ 22
-- A running yapr-server (TLS). For local dev, its self-signed cert.
-
-## Quickstart
-
-```bash
-npm install -g @sprunkzzz/yapr   # just run `yapr`: it targets the staging
-                                 # relay out of the box and registers on first launch
-```
-
-For local dev from a checkout:
-
-```bash
-npm ci && npm run build && npm link
-cp .env.example .env             # dev scripts need a .env file present
-```
-
-Edit `.env` (dev only — the packaged defaults already point at staging):
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `HOST` / `PORT` | staging relay / explicit override wins | Server endpoint (TLS only) |
-| `YAPR_CA_FILE` | — | Verify the server against this CA/cert (for self-signed relays you run) |
-| `YAPR_INSECURE` | — | `1` skips TLS verification entirely. Local dev only |
-| `YAPR_DATA_DIR` | OS data dir | Override for the database + identity key |
-
-TLS is always verified unless you set `YAPR_INSECURE=1`. The staging relay has no
-domain yet, so the client pins its public key (SHA-256) instead of trusting a CA,
-and drops the connection before signing in if the key doesn't match. Any other
-`HOST` is checked against your system's CAs, or against `YAPR_CA_FILE` if set.
-Run one client per user at a time: the relay single-sessions, so a second
-client signs the first out (`UNAUTH: signed in from another device`).
-
-Then:
-
-```bash
-npm run dev    # tsx + TUI
-```
-
-Keys (shortcuts stand down while typing in any text field, except `Tab`):
-
-- Global: `Tab` cycles sidebar → thread → details → textbox, `t` jumps straight to
-  the textbox, `q` quits, `c` contacts, `s` settings, `g` new group, `i` toggles
-  details. All but `Tab` are disabled outside the textbox while editing text.
-- Sidebar (open chats, `◈` = group): `↑/↓` move, `→`/`Enter` open, `x` closes a chat
-  (stays a contact), `d` deletes a contact — or leaves a group — with `y` to confirm.
-- Thread: `↑/↓` scroll. Opening a thread marks it read (sends receipts). Every message
-  shows its local time (`3:25 PM ✓✓`); older ones get a day prefix. Group messages show
-  the sender and who has seen them.
-- Composer: `Enter` sends, `Ctrl+J` inserts a newline (multiline drafts grow to 8 rows),
-  `Shift+Enter` also inserts a newline on terminals that report it, `Backspace` erases,
-  arrows move the cursor.
-- Details (`i`): opens focused, `↑/↓` move, `Enter` runs the action, `y` confirms destructive ones,
-  `i`/`Esc` close and return focus to messages.
-- Contacts (`c`): `Enter` chat/add, `e` rename, `d` delete (`y` confirms), `a` add,
-  `/` starts filtering (plain keys act otherwise), `Backspace` edits the filter,
-  `Esc` clears the filter, then goes back.
-- Contact form: `Tab` cycles fields, `Enter` submits, `Esc` cancels.
-- Settings (`s`): `↑/↓` move, `Enter` toggles/switches/edits, `Esc` goes back. Theme
-  opens a picker: `↑/↓` preview, `Enter` applies, `Esc` cancels. Reset account
-  (bottom row) registers a brand-new ID after typing `I Understand` exactly —
-  history, contacts and identity key are kept; re-share the ID afterwards.
-- Group create (`g`): name first (`Enter` continues, `Esc` cancels), then members
-  (`Enter` adds, `Ctrl+A` adds a raw ID, `Tab` creates, `Esc` back).
-- Group members/details views: `a` add (admin, `Ctrl+A` for a raw ID),
-  `d` remove with `y` to confirm (admin), `Enter` edits a nickname in the
-  nicks view, `Esc` goes back. Leaving as admin with company asks for an heir
-  first. The sidebar highlight always follows the open chat; deleting/closing
-  falls back to it.
-- History for newcomers arrives automatically and silently (no prompt): the
-  oldest online member's client shares the missing window; a quiet line notes
-  what landed.
-- First run registers you automatically (identity key created locally) and
-  identifies on every later start. Your numeric ID is in the header — share it
-  so people can add you.
+`Tab` moves between panes, `Enter` sends, `Ctrl+J` adds a newline, `c` contacts,
+`g` new group, `i` details, `s` settings, `q` quits. Shortcuts stand down while
+you type. Every key is in the [manual](https://yapr-site.vercel.app/manual).
 
 ## Formatting and themes
 
@@ -185,8 +137,10 @@ every message still arrives in yapr as usual, and it steps aside while yapr is o
 On managed work machines, endpoint security (e.g. CrowdStrike) may block programs that
 start at login. Use *Keep notifying after I close yapr* instead: when you quit, yapr
 leaves the same notifier running until you log out, and registers nothing with the OS.
-If that is blocked too, ask your IT team rather than working around it. Toggle them, and message-text
-preview (off by default, so text stays out of the OS notification history), in Settings (`s`).
+If that is blocked too, ask your IT team rather than working around it.
+
+All of these, plus message-text preview (off by default, so text stays out of the OS
+notification history), are toggles in Settings (`s`).
 
 | OS | Uses | Setup |
 |---|---|---|
@@ -239,11 +193,31 @@ Rules worth knowing:
   removed member); ask a group admin to re-add you. Messages in flight when
   the data was lost stay lost.
 
-## Scripts
+## Development
 
-- `npm run dev` / `npm start` (after `npm run build`) — run the TUI
-- `npm run db:seed` — 60 faker messages for UI testing (never wipes, append-only)
-- `npm run typecheck` / `npm test` / `npm run build`
+```bash
+npm ci
+cp .env.example .env   # dev scripts need a .env file present
+npm run dev            # tsx + TUI
+```
+
+`npm run build` then `npm start` runs the compiled client; `npm link` puts it on your
+PATH as `yapr`. `npm run db:seed` appends 60 fake messages for UI testing.
+`npm run typecheck` and `npm test` check everything.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HOST` / `PORT` | staging relay | Server endpoint (TLS only) |
+| `YAPR_CA_FILE` | none | Verify the server against this CA/cert (for self-signed relays you run) |
+| `YAPR_INSECURE` | none | `1` skips TLS verification entirely. Local dev only |
+| `YAPR_DATA_DIR` | OS data dir | Override for the database + identity key |
+
+TLS is always verified unless you set `YAPR_INSECURE=1`. The staging relay has no
+domain yet, so the client pins its public key (SHA-256) instead of trusting a CA,
+and drops the connection before signing in if the key doesn't match. Any other
+`HOST` is checked against your system's CAs, or against `YAPR_CA_FILE` if set.
+Run one client per user at a time: the relay allows one session per account, so a
+second client signs the first out (`UNAUTH: signed in from another device`).
 
 ## License
 
