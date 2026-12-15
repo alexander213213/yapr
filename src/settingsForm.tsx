@@ -7,12 +7,14 @@ import { client } from "./client.js";
 import AccountResetModal from "./accountResetModal.js";
 import { getTheme } from "./themes.js";
 import { useEditMode } from "./editMode.js";
+import { autostartStatus, installAutostart, uninstallAutostart } from "./autostart.js";
 
 type Row =
   | { kind: "text"; key: "nickname"; label: string }
-  | { kind: "toggle"; key: "share_nickname_gcs" | "share_nickname_dms" | "notifications" | "notify_preview"; label: string }
+  | { kind: "toggle"; key: "share_nickname_gcs" | "share_nickname_dms" | "notifications" | "notify_preview" | "notify_after_close"; label: string }
   | { kind: "cycle"; key: "time_format"; label: string }
   | { kind: "action"; key: "theme"; label: string }
+  | { kind: "background"; key: "background"; label: string }
   | { kind: "reset"; key: "reset"; label: string };
 
 const ROWS: Row[] = [
@@ -23,6 +25,8 @@ const ROWS: Row[] = [
   { kind: "cycle", key: "time_format", label: "Time format" },
   { kind: "toggle", key: "notifications", label: "Notifications" },
   { kind: "toggle", key: "notify_preview", label: "Show message text in notifications" },
+  { kind: "background", key: "background", label: "Notify while yapr is closed (starts at login)" },
+  { kind: "toggle", key: "notify_after_close", label: "Keep notifying after I close yapr (until logout)" },
   { kind: "reset", key: "reset", label: "Reset account" },
 ];
 
@@ -51,6 +55,7 @@ export default memo(function SettingsForm({
     time_format: getSetting("time_format"),
     notifications: getSetting("notifications"),
     notify_preview: getSetting("notify_preview"),
+    notify_after_close: getSetting("notify_after_close"),
     history_sync_pending: getSetting("history_sync_pending"),
     history_full_sync: getSetting("history_full_sync"),
   });
@@ -60,6 +65,17 @@ export default memo(function SettingsForm({
   // `editing` above): without this early return, Esc would leave Settings
   // instead of just dismissing the modal (Ink broadcasts to every handler).
   const [confirmingReset, setConfirmingReset] = useState(false);
+  // Read from the OS (launcher file present), not the db: it can change outside the app.
+  const [background, setBackground] = useState(() => autostartStatus().installed);
+  const [backgroundNote, setBackgroundNote] = useState<string | undefined>();
+  const toggleBackground = () => {
+    const turningOn = !background;
+    setBackgroundNote(turningOn ? "installing…" : "removing…");
+    (turningOn ? installAutostart() : uninstallAutostart())
+      .then(() => setBackgroundNote(undefined))
+      .catch((err: unknown) => setBackgroundNote(err instanceof Error ? err.message : String(err)))
+      .finally(() => setBackground(autostartStatus().installed));
+  };
   useEditMode(editing);
   const theme = getTheme();
 
@@ -113,6 +129,8 @@ export default memo(function SettingsForm({
         commit(current.key, values[current.key] === "1" ? "0" : "1");
       } else if (current.kind === "cycle") {
         commit(current.key, values[current.key] === "12" ? "24" : "12");
+      } else if (current.kind === "background") {
+        toggleBackground();
       } else if (current.kind === "reset") {
         setConfirmingReset(true);
       } else if (current.kind === "action") {
@@ -158,6 +176,14 @@ export default memo(function SettingsForm({
           }
           if (r.kind === "action") {
             const label = `${prefix}${r.label}: ${values[r.key]} (Enter picks…)`;
+            return active ? (
+              <Text key={r.key} color={theme.roles.accent}>{label}</Text>
+            ) : (
+              <Text key={r.key}>{label}</Text>
+            );
+          }
+          if (r.kind === "background") {
+            const label = `${prefix}${r.label}: ${toggleLabel(background ? "1" : "0")}${backgroundNote ? ` ${backgroundNote}` : " (Enter/Space flips)"}`;
             return active ? (
               <Text key={r.key} color={theme.roles.accent}>{label}</Text>
             ) : (

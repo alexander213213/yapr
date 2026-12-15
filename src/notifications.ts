@@ -1,24 +1,28 @@
 import { socketBus } from "./eventStore.js";
-import { createNotifier, detectPlatform, runCommand, takeFocusReports } from "./notify.js";
+import { createNotifier, detectPlatform, runCommand, takeFocusReports, type Pending } from "./notify.js";
 import { displayNameFor, getGroupCache, getSetting, groupThreadKey } from "./store.js";
+import type { MessageRow } from "./types.js";
+
+/** Chat name and sender for a notification (shared with the background daemon). */
+export function describeMessage(msg: Pick<MessageRow, "group_id" | "peer_id" | "sender_nick" | "text">): Pending {
+  const sender = displayNameFor(msg.group_id ?? null, msg.peer_id, msg.sender_nick ?? null);
+  return msg.group_id
+    ? {
+        threadKey: groupThreadKey(msg.group_id),
+        threadLabel: getGroupCache(msg.group_id)?.name || "Group",
+        sender,
+        text: msg.text,
+        isGroup: true,
+      }
+    : { threadKey: msg.peer_id, threadLabel: sender, sender, text: msg.text, isGroup: false };
+}
 
 /** The app's notifier, fed by incoming messages; the UI reports the open chat and keystrokes. */
 export const notifier = createNotifier({
   platform: detectPlatform(),
   enabled: () => getSetting("notifications") === "1",
   preview: () => getSetting("notify_preview") === "1",
-  describe: (msg) => {
-    const sender = displayNameFor(msg.group_id ?? null, msg.peer_id, msg.sender_nick ?? null);
-    return msg.group_id
-      ? {
-          threadKey: groupThreadKey(msg.group_id),
-          threadLabel: getGroupCache(msg.group_id)?.name || "Group",
-          sender,
-          text: msg.text,
-          isGroup: true,
-        }
-      : { threadKey: msg.peer_id, threadLabel: sender, sender, text: msg.text, isGroup: false };
-  },
+  describe: describeMessage,
   run: runCommand,
   bell: () => process.stdout.write("\x07"),
   now: Date.now,

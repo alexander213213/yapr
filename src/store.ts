@@ -441,6 +441,9 @@ export const DEFAULT_SETTINGS = {
   notifications: "1",
   // Off by default: message text would otherwise land in the OS notification history.
   notify_preview: "0",
+  // Leave the background notifier running after yapr closes (until logout).
+  // For machines where start-at-login is blocked; nothing is registered with the OS.
+  notify_after_close: "0",
   // Internal (never shown in Settings UI): group ids with an unfinished
   // history backfill, so a restart mid-sync resumes instead of stalling.
   history_sync_pending: "[]",

@@ -169,8 +169,21 @@ The last one out dissolves the group.
 
 ## Notifications
 
-New messages raise a system notification, except in the chat you're actively typing in.
-A burst (e.g. an offline inbox replay) collapses into one. Toggle them, and message-text
+New messages raise a system notification, except for the chat on screen while yapr's
+terminal has focus (terminals that don't report focus fall back to "you typed in the last
+minute"). A burst (e.g. an offline inbox replay) collapses into one.
+
+**While yapr is closed:** turn on *Notify while yapr is closed* in Settings, or run
+`yapr daemon install`. It starts a small background process at login (Windows Startup
+folder, macOS LaunchAgent, Linux systemd user unit, Termux:Boot) that shows "New message
+from Alice" so you know to open yapr. It never decrypts, acks or stores anything, so
+every message still arrives in yapr as usual, and it steps aside while yapr is open.
+`yapr daemon status` / `yapr daemon uninstall` check or remove it.
+
+On managed work machines, endpoint security (e.g. CrowdStrike) may block programs that
+start at login. Use *Keep notifying after I close yapr* instead: when you quit, yapr
+leaves the same notifier running until you log out, and registers nothing with the OS.
+If that is blocked too, ask your IT team rather than working around it. Toggle them, and message-text
 preview (off by default, so text stays out of the OS notification history), in Settings (`s`).
 
 | OS | Uses | Setup |
