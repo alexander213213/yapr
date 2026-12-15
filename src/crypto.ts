@@ -60,6 +60,19 @@ function loadIdentityFile(path: string): { publicKeyB64: string } | null {
   }
 }
 
+/**
+ * Safety number for a conversation: both sides compute the same 30 digits
+ * (pairs are sorted), so reading them aloud proves neither key was swapped
+ * by the relay or the network.
+ */
+export function safetyNumber(a: { id: string; key: string }, b: { id: string; key: string }): string {
+  const [x, y] = a.id < b.id ? [a, b] : [b, a];
+  const h = crypto.createHash("sha256").update(`yapr-safety-v1|${x.id}|${x.key}|${y.id}|${y.key}`).digest();
+  const groups: string[] = [];
+  for (let i = 0; i < 6; i++) groups.push(String(h.readUIntBE(i * 5, 5) % 100_000).padStart(5, "0"));
+  return groups.join(" ");
+}
+
 /** Cached private key, reloaded when the data dir changes (tests, profile switch). */
 let cachedPrivateKey: { dir: string; key: crypto.KeyObject } | null = null;
 
@@ -245,25 +258,11 @@ export function sealText(
   return { ciphertext: sealed.toString("base64"), nonce: nonce.toString("base64") };
 }
 
-/** Decode a pre-E2EE legacy envelope (empty nonce, base64 plaintext). */
-function openLegacy(envelope: Envelope): OpenResult {
-  try {
-    return {
-      ok: true,
-      text: Buffer.from(envelope.ciphertext, "base64").toString("utf8"),
-      nick: "",
-      fwd: null,
-      kind: null,
-    };
-  } catch {
-    return { ok: false };
-  }
-}
-
 /**
- * Open an inbound envelope. Empty nonce decodes as legacy plaintext; otherwise
- * authenticated decryption runs and any failure yields { ok: false } so the
- * caller stores a placeholder instead of crashing or showing garbage.
+ * Open an inbound envelope. Only authenticated decryption is accepted: any
+ * failure, including the retired pre-E2EE empty-nonce form (which anyone on
+ * the relay path could forge), yields { ok: false } and the caller stores a
+ * placeholder instead of crashing or showing unauthenticated text.
  */
 export function openEnvelope(
   senderPubB64: string | null,
@@ -271,7 +270,6 @@ export function openEnvelope(
   senderId: string,
   envelope: Envelope
 ): OpenResult {
-  if (envelope.nonce === "") return openLegacy(envelope);
   if (!senderPubB64) return { ok: false };
   try {
     const shared = crypto.diffieHellman({

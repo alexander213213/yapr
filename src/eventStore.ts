@@ -40,6 +40,8 @@ export type BusEvents = {
   /** Signed out because this account identified elsewhere; auto-reconnect is
    *  off (it would kick the other device back). Persistent notice. */
   session_kicked: [];
+  /** A peer's public key changed, or one was re-verified (persistent warning). */
+  key_changed: [];
   /** Coded server error (log/toast; connection stays up). */
   server_error: [msg: ErrorFrame];
 };

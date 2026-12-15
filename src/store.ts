@@ -733,7 +733,23 @@ export function getPeerKey(userId: string): string | null {
   return row?.pubkey ?? null;
 }
 
+const markKeyChangedStmt = db.prepare(`INSERT OR REPLACE INTO key_changes (user_id, changed_at) VALUES (?, ?)`);
+const clearKeyChangedStmt = db.prepare(`DELETE FROM key_changes WHERE user_id = ?`);
+const keyChangedStmt = db.prepare(`SELECT user_id FROM key_changes ORDER BY changed_at`);
+
+/** Peers whose key changed since it was last verified, oldest first. */
+export function keyChangedPeers(): string[] {
+  return (keyChangedStmt.all() as { user_id: string }[]).map((r) => r.user_id);
+}
+
+export function clearKeyChanged(userId: string): void {
+  clearKeyChangedStmt.run(userId);
+}
+
+/** Caches a peer key; a different key replacing a cached one is flagged for re-verification. */
 export function setPeerKey(userId: string, pubkey: string): void {
+  const prev = getPeerKey(userId);
+  if (prev && prev !== pubkey) markKeyChangedStmt.run(userId, Date.now());
   upsertPeerKeyStmt.run(userId, pubkey, Date.now());
 }
 

@@ -54,13 +54,18 @@ afterEach(() => {
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const ofType = (sent: Frame[], type: string) => sent.filter((f) => f.type === type);
-const legacy = (text: string) => ({ ciphertext: Buffer.from(text, "utf8").toString("base64"), nonce: "" });
+/** A real sealed DM from "pager" (keyed with our own identity so no key fetch is needed). */
+const fromPager = (text: string) => {
+  const pub = loadOrCreateIdentity().publicKeyB64;
+  store.setPeerKey("pager", pub);
+  return sealText(pub, "pager", store.getSessionUser()?.user_id ?? "", text, "");
+};
 
 describe("offline inbox paging", () => {
   it("pulls the next page from the last row's cursor when hasMore", async () => {
     const sent = goOnline();
-    c.dispatch({ v: 2, type: "incoming", from: "pager", messageId: "p-1", timestamp: 100, ...legacy("a") });
-    c.dispatch({ v: 2, type: "incoming", from: "pager", messageId: "p-2", timestamp: 200, ...legacy("b") });
+    c.dispatch({ v: 2, type: "incoming", from: "pager", messageId: "p-1", timestamp: 100, ...fromPager("a") });
+    c.dispatch({ v: 2, type: "incoming", from: "pager", messageId: "p-2", timestamp: 200, ...fromPager("b") });
     c.dispatch({ v: 2, type: "pending_done", hasMore: true });
     await settle();
     expect(ofType(sent, "fetch_pending")).toEqual([
@@ -183,6 +188,10 @@ describe("incoming without a usable key", () => {
     expect(store.getAllMessagesByPeerId(sender).map((m) => m.text)).toEqual(["hello again"]);
     expect(store.getPeerKey(sender)).toBe(senderPub);
     expect(ofType(sent, "ack").map((f) => f.messageId)).toEqual(["stale-1"]);
+    // The swap is flagged for re-verification until the user clears it.
+    expect(store.keyChangedPeers()).toContain(sender);
+    store.clearKeyChanged(sender);
+    expect(store.keyChangedPeers()).not.toContain(sender);
   });
 });
 

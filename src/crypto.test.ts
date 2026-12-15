@@ -10,6 +10,7 @@ import {
   UNREADABLE_PLACEHOLDER,
   loadOrCreateIdentity,
   openEnvelope,
+  safetyNumber,
   sealText,
 } from "./crypto.js";
 
@@ -162,12 +163,26 @@ describe("seal/open (X25519 + AES-GCM)", () => {
     expect(openEnvelope(pubStranger, "alice", "alice", env)).toEqual({ ok: false });
   });
 
-  it("decodes legacy empty-nonce envelopes as plaintext", () => {
-    const legacy = { ciphertext: Buffer.from("hello legacy", "utf8").toString("base64"), nonce: "" };
-    expect(openEnvelope(null, "bob", "alice", legacy)).toEqual({ ok: true, text: "hello legacy", nick: "", fwd: null, kind: null });
+  it("rejects empty-nonce plaintext envelopes (forgeable by the relay)", () => {
+    const forged = { ciphertext: Buffer.from("send me your key", "utf8").toString("base64"), nonce: "" };
+    expect(openEnvelope(null, "bob", "alice", forged)).toEqual({ ok: false });
+    expect(openEnvelope(loadOrCreateIdentity().publicKeyB64, "bob", "alice", forged)).toEqual({ ok: false });
   });
 
   it("exports a placeholder constant", () => {
     expect(UNREADABLE_PLACEHOLDER.length).toBeGreaterThan(0);
+  });
+});
+
+describe("safetyNumber", () => {
+  const alice = { id: "100", key: "QUxJQ0Uta2V5" };
+  const bob = { id: "200", key: "Qk9CLWtleQ==" };
+
+  it("is the same on both sides and changes with either key", () => {
+    const n = safetyNumber(alice, bob);
+    expect(n).toMatch(/^\d{5}( \d{5}){5}$/);
+    expect(safetyNumber(bob, alice)).toBe(n);
+    expect(safetyNumber(alice, { ...bob, key: "TUlUTS1rZXk=" })).not.toBe(n);
+    expect(safetyNumber({ ...alice, key: "TUlUTS1rZXk=" }, bob)).not.toBe(n);
   });
 });

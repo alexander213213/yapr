@@ -135,6 +135,13 @@ db.exec(`
     value TEXT NOT NULL
   );
 
+  -- Peers whose public key changed and has not been re-verified. Additive,
+  -- so no schema bump: older clients ignore the table instead of refusing the db.
+  CREATE TABLE IF NOT EXISTS key_changes (
+    user_id TEXT PRIMARY KEY,
+    changed_at INTEGER NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_messages_peer_time
   ON messages (peer_id, created_at);
 

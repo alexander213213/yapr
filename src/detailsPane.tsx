@@ -1,6 +1,6 @@
 import { Box, Text, useInput } from "ink";
 import TextInput from "ink-text-input";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { getTheme } from "./themes.js";
 import { isBlocked, useEditMode } from "./editMode.js";
 import { socketBus } from "./eventStore.js";
@@ -13,11 +13,15 @@ import {
   getGroupCache,
   getGroupMembers,
   getGroupMessages,
+  clearKeyChanged,
+  getPeerKey,
   getSessionUser,
   groupIdFromThreadKey,
   isGroupAdmin,
+  keyChangedPeers,
   updateContact,
 } from "./store.js";
+import { loadOrCreateIdentity, safetyNumber } from "./crypto.js";
 import { client } from "./client.js";
 import GroupHeirModal from "./groupHeirModal.js";
 import type { ContactInfo } from "./types.js";
@@ -54,6 +58,13 @@ export default memo(function DetailsPane({
   // Admin departure with company routes through heir selection first (the
   // nickname master snapshot goes to the heir before the leave lands).
   const [pickingHeir, setPickingHeir] = useState(false);
+  // Key flags live in the db: re-render when one is raised or cleared.
+  const [, setKeyEpoch] = useState(0);
+  useEffect(() => {
+    const onKeyChanged = () => setKeyEpoch((n) => n + 1);
+    socketBus.on("key_changed", onKeyChanged);
+    return () => { socketBus.off("key_changed", onKeyChanged); };
+  }, []);
   useEditMode(editing !== undefined);
   const theme = getTheme();
   const groupId = groupIdFromThreadKey(threadKey);
@@ -85,15 +96,28 @@ export default memo(function DetailsPane({
     }
     const contact = findContact(threadKey);
     const count = getAllMessagesByPeerId(threadKey).length;
-    return [
+    const ownId = getSessionUser()?.user_id;
+    const peerKey = getPeerKey(threadKey);
+    const safety =
+      ownId && peerKey
+        ? safetyNumber({ id: ownId, key: loadOrCreateIdentity().publicKeyB64 }, { id: threadKey, key: peerKey })
+        : "no key yet (send or receive a message first)";
+    const changed = keyChangedPeers().includes(threadKey);
+    const list: Entry[] = [
       { kind: "info", label: "Name", value: contact?.alias ?? threadKey },
       { kind: "info", label: "ID", value: threadKey },
       { kind: "info", label: "Encryption", value: "X25519 + AES-256-GCM" },
+      { kind: "info", label: "Safety number", value: safety },
+    ];
+    if (changed) list.push({ kind: "info", label: "⚠ Key", value: "CHANGED — compare safety numbers in person or by voice" });
+    list.push(
       { kind: "info", label: "Messages", value: `${count}` },
+      ...(changed ? [{ kind: "action" as const, id: "verify-key", label: "Mark key as verified" }] : []),
       { kind: "action", id: "rename", label: "Rename" },
       { kind: "action", id: "delete", label: "Delete contact" },
-      { kind: "action", id: "close", label: "Close chat" },
-    ];
+      { kind: "action", id: "close", label: "Close chat" }
+    );
+    return list;
   })();
 
   const selectables = entries
@@ -185,6 +209,10 @@ export default memo(function DetailsPane({
         onOpenMembers(groupId);
       } else if (target.id === "nicks" && groupId) {
         onOpenNicks(groupId);
+      } else if (target.id === "verify-key") {
+        clearKeyChanged(threadKey);
+        socketBus.emit("key_changed");
+        setHighlight(0);
       } else if (target.id === "rename") {
         setDraft("");
         setEditing("rename");

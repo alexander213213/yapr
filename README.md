@@ -47,13 +47,14 @@ Edit `.env` (dev only — the packaged defaults already point at staging):
 | Variable | Default | Purpose |
 |---|---|---|
 | `HOST` / `PORT` | staging relay / explicit override wins | Server endpoint (TLS only) |
-| `YAPR_CA_FILE` | — | Verify the server against this CA/cert instead of the insecure staging default |
-| `YAPR_INSECURE` | — | `1` keeps the explicit insecure escape hatch (equivalent to the default) |
+| `YAPR_CA_FILE` | — | Verify the server against this CA/cert (for self-signed relays you run) |
+| `YAPR_INSECURE` | — | `1` skips TLS verification entirely. Local dev only |
 | `YAPR_DATA_DIR` | OS data dir | Override for the database + identity key |
 
-Staging transport note: until the relay gets its domain, the client skips TLS
-certificate verification by default (it says so on every launch). Message content
-stays E2EE-confidential regardless — only relay authentication is conceded.
+TLS is always verified unless you set `YAPR_INSECURE=1`. The staging relay has no
+domain yet, so the client pins its public key (SHA-256) instead of trusting a CA,
+and drops the connection before signing in if the key doesn't match. Any other
+`HOST` is checked against your system's CAs, or against `YAPR_CA_FILE` if set.
 Run one client per user at a time: the relay single-sessions, so a second
 client signs the first out (`UNAUTH: signed in from another device`).
 
@@ -122,6 +123,12 @@ Unknown senders appear automatically so replies just work. Public keys are fetch
 from the server directory on demand and cached locally; if a message can't be
 decrypted you see `[encrypted message — update yapr to read it]` instead of garbage.
 
+**Verify keys.** The server hands out public keys, so a malicious relay could swap
+one. Each DM's details pane (`i`) shows a 30-digit **safety number**; it is the
+same on both phones only if neither key was swapped. Compare it in person or by
+voice. If a contact's key ever changes, yapr shows a persistent warning until you
+compare again and choose **Mark key as verified** in their details pane.
+
 Your **nickname** and reveal toggles (Settings, `s`) travel inside your encrypted
 envelopes — never visible to the server. The group default applies everywhere unless
 you set a per-group override; DMs include it only if you enable that toggle.
@@ -179,8 +186,10 @@ If the notifier is missing or fails, yapr rings the terminal bell instead.
 
 - `yapr needs an interactive terminal` — run in a real terminal, not a pipe.
 - Stuck `○` offline — check `HOST`/`PORT` (packaged default is staging; a stale
-  override points at nothing) and that the server is up; with `YAPR_CA_FILE` set,
-  TLS failures (wrong CA, expired cert) also present as offline.
+  override points at nothing) and that the server is up. TLS failures (wrong CA,
+  expired cert, a custom self-signed relay without `YAPR_CA_FILE`) also present as
+  offline. `relay key does not match the pinned key` means the staging connection
+  was intercepted or the relay changed its key: update yapr, and don't bypass it.
 - `UPGRADE_REQUIRED` toast — client/server protocol mismatch; upgrade both.
 - `Alias already taken` / `ID already exists` — pick another alias; IDs are unique.
 - Lost `identity.key` (see below) means new messages from others can't be decrypted —

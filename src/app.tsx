@@ -15,7 +15,7 @@ import ChatInput from "./inputBox.js";
 import { getTheme } from "./themes.js";
 import { isBlocked, isEditingText } from "./editMode.js";
 import { socketBus } from "./eventStore.js";
-import { findUserStmt, getGroupCache, groupIdFromThreadKey, groupRecipientCount, groupThreadKey, openChat } from "./store.js";
+import { findContact, findUserStmt, getGroupCache, groupIdFromThreadKey, groupRecipientCount, groupThreadKey, keyChangedPeers, openChat } from "./store.js";
 import { messageSizeError } from "./messageLimits.js";
 import { notifier } from "./notifications.js";
 
@@ -42,6 +42,7 @@ export default memo(function App() {
     // Persistent account-recovery notice: held until the next successful
     // identify clears it (unlike the auto-clearing error toast above).
     const [reclaimNotice, setReclaimNotice] = useState<string | undefined>()
+    const [keyChanged, setKeyChanged] = useState<string[]>(keyChangedPeers)
     // Reconnect visibility: latest retry reason, held while offline so a dead
     // server never looks like a hang. Cleared on any successful connection.
     const [connectNotice, setConnectNotice] = useState<string | undefined>()
@@ -107,6 +108,8 @@ export default memo(function App() {
         socketBus.on("reclaim_status", onReclaimStatus)
         socketBus.on("connection_notice", onConnectionNotice)
         socketBus.on("session_kicked", onSessionKicked)
+        const onKeyChanged = () => setKeyChanged(keyChangedPeers())
+        socketBus.on("key_changed", onKeyChanged)
         const onHistorySync = (msg: { groupId: string, count: number }) => {
             const name = getGroupCache(msg.groupId)?.name ?? "group";
             setSyncNotice(`Loaded ${msg.count} older messages in ${name}`)
@@ -130,6 +133,7 @@ export default memo(function App() {
             socketBus.off("reclaim_status", onReclaimStatus)
             socketBus.off("connection_notice", onConnectionNotice)
             socketBus.off("session_kicked", onSessionKicked)
+            socketBus.off("key_changed", onKeyChanged)
             socketBus.off("history_sync", onHistorySync)
             socketBus.off("history_sync_state", onHistorySyncState)
         }
@@ -321,6 +325,11 @@ export default memo(function App() {
                         {lastError ? <Text color={theme.roles.error}>{lastError}</Text> : null}
                         {reclaimNotice ? <Text color={theme.roles.error}>{reclaimNotice}</Text> : null}
                         {kickedNotice ? <Text color={theme.roles.error}>{kickedNotice}</Text> : null}
+                        {keyChanged.length > 0 ? (
+                            <Text color={theme.roles.error}>
+                                {`⚠ Encryption key changed for ${keyChanged.map((id) => findContact(id)?.alias || id).join(", ")}: open the chat, press i and compare safety numbers`}
+                            </Text>
+                        ) : null}
                         {connectNotice && !online ? <Text dimColor>{connectNotice}</Text> : null}
                         <Box width={"100%"} flexGrow={1} alignItems="stretch" justifyContent="center" overflow="hidden">
                             <Sidebar focused={focused === "sidebar"} openPeerId={contactInfo?.peerId} setContactInfo={setContactInfo} onOpenBrowser={() => setView("contacts")}></Sidebar>

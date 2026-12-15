@@ -1,6 +1,6 @@
 import tls from "node:tls";
 import fs from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   ackRequest,
   addMembersRequest,
@@ -55,8 +55,21 @@ export function resolveEndpoint(env: NodeJS.ProcessEnv = process.env): Endpoint 
   return { host, port, fromDefault: !env.HOST && env.PORT === undefined };
 }
 
-export type TlsSource = "ca-file" | "insecure-explicit" | "insecure-default";
-export type TlsTrust = { options: tls.ConnectionOptions; verified: boolean; source: TlsSource };
+/**
+ * SHA-256 of the staging relay's public key (DER SPKI, base64). Its cert is
+ * self-signed with no domain, so the client pins the key instead of trusting a
+ * CA. List the next key here before rotating the relay onto it.
+ */
+export const STAGING_KEY_PINS = ["2s3jQem/aQah+zGkfupdSnWOzw0OgAkqDJhzDRTWkhg="];
+
+export type TlsSource = "ca-file" | "pinned" | "system" | "insecure-explicit";
+export type TlsTrust = {
+  options: tls.ConnectionOptions;
+  verified: boolean;
+  source: TlsSource;
+  /** When set, the relay's key must hash to one of these or the socket is dropped. */
+  pins?: string[];
+};
 
 export function resolveTlsOptions(
   env: NodeJS.ProcessEnv = process.env,
@@ -66,15 +79,21 @@ export function resolveTlsOptions(
   if (caFile) {
     return { options: { ca: readFile(caFile) }, verified: true, source: "ca-file" };
   }
-  // Staging default until the domain lands: the relay's cert is self-signed,
-  // so verification would fail for every default install. Message content
-  // stays E2EE-confidential regardless; only relay authentication is
-  // conceded. Set YAPR_CA_FILE to verify.
-  const insecure = { rejectUnauthorized: false };
   if (env.YAPR_INSECURE === "1") {
-    return { options: insecure, verified: false, source: "insecure-explicit" };
+    return { options: { rejectUnauthorized: false }, verified: false, source: "insecure-explicit" };
   }
-  return { options: insecure, verified: false, source: "insecure-default" };
+  if (resolveEndpoint(env).fromDefault) {
+    // Chain checks would reject the self-signed staging cert; the pin replaces them.
+    return { options: { rejectUnauthorized: false }, verified: true, source: "pinned", pins: STAGING_KEY_PINS };
+  }
+  // Any other relay: normal certificate + hostname verification against system CAs.
+  return { options: {}, verified: true, source: "system" };
+}
+
+/** True when the peer's public key hashes to one of the pins. */
+export function matchesPin(peerPublicKeyDer: Buffer | undefined, pins: string[]): boolean {
+  if (!peerPublicKeyDer) return false;
+  return pins.includes(createHash("sha256").update(peerPublicKeyDer).digest("base64"));
 }
 
 const { host: HOST, port: PORT } = resolveEndpoint();
@@ -83,9 +102,11 @@ if (!process.env.VITEST) {
   // Runs at import, before the TUI takes the screen (same as the data-dir log).
   console.log(
     `yapr endpoint ${HOST}:${PORT} (${
-      trust.verified
-        ? "TLS verified"
-        : "TLS verification OFF — staging default until the domain lands; set YAPR_CA_FILE to verify"
+      trust.source === "pinned"
+        ? "TLS verified: pinned relay key"
+        : trust.verified
+          ? "TLS verified"
+          : "TLS verification OFF (YAPR_INSECURE=1)"
     })`
   );
 }
@@ -334,6 +355,14 @@ class YaprClient {
     socket.once("secureConnect", () => {
       if (this.socket !== socket) {
         socket.destroy();
+        return;
+      }
+      if (trust.pins && !matchesPin(socket.getPeerCertificate().pubkey, trust.pins)) {
+        // Nothing has been sent yet: drop it before identify reveals who we are.
+        this.socket = null;
+        socket.destroy();
+        this.setState("offline");
+        this.scheduleReconnect("relay key does not match the pinned key (possible interception)");
         return;
       }
       this.reconnectAttempt = 0;
@@ -749,10 +778,12 @@ class YaprClient {
       () => undefined
     );
     const fetched = await fetchedP;
+    const flaggedBefore = store.keyChangedPeers().length;
     for (const [id, key] of Object.entries(fetched)) {
       store.setPeerKey(id, key);
       cached[id] = key;
     }
+    if (store.keyChangedPeers().length !== flaggedBefore) socketBus.emit("key_changed");
     return cached;
   }
 
@@ -1434,10 +1465,9 @@ class YaprClient {
   private async handleIncoming(frame: IncomingFrame): Promise<void> {
     const user = store.getSessionUser();
     const envelope = { ciphertext: frame.ciphertext, nonce: frame.nonce };
-    const isLegacyPlaintext = frame.nonce === "";
     const cachedKey: string | null = store.getPeerKey(frame.from);
     let senderKey = cachedKey;
-    if (!senderKey && !isLegacyPlaintext) {
+    if (!senderKey) {
       try {
         const keys = await this.requestKeys([frame.from]);
         senderKey = keys[frame.from] ?? null;
@@ -1449,7 +1479,7 @@ class YaprClient {
       }
     }
     let opened = openEnvelope(senderKey, user?.user_id ?? "", frame.from, envelope);
-    if (!opened.ok && cachedKey && !isLegacyPlaintext) {
+    if (!opened.ok && cachedKey) {
       // The cached key may be stale (peer recovered this id with a new
       // identity key). Re-fetch once before declaring the message unreadable.
       let fresh: string | null;

@@ -9,7 +9,7 @@ const TEST_DIR = path.join(os.tmpdir(), `yapr-client-test-${process.pid}-${Date.
 fs.rmSync(TEST_DIR, { recursive: true, force: true });
 process.env.YAPR_DATA_DIR = TEST_DIR;
 
-const { resolveEndpoint, resolveTlsOptions, DEFAULT_HOST, DEFAULT_PORT, client } = await import("./client.js");
+const { resolveEndpoint, resolveTlsOptions, matchesPin, STAGING_KEY_PINS, DEFAULT_HOST, DEFAULT_PORT, client } = await import("./client.js");
 const { socketBus } = await import("./eventStore.js");
 const store = await import("./store.js");
 const { loadOrCreateIdentity, sealText, openEnvelope } = await import("./crypto.js");
@@ -47,17 +47,35 @@ describe("resolveTlsOptions", () => {
     expect(r.options).toEqual({ ca: "CERT" });
   });
 
-  it("is insecure by staging default", () => {
+  it("pins the staging relay's key by default", () => {
     const r = resolveTlsOptions({});
-    expect(r.verified).toBe(false);
-    expect(r.source).toBe("insecure-default");
+    expect(r.verified).toBe(true);
+    expect(r.source).toBe("pinned");
+    expect(r.pins).toEqual(STAGING_KEY_PINS);
     expect(r.options).toEqual({ rejectUnauthorized: false });
+  });
+
+  it("verifies any other relay against system CAs", () => {
+    const r = resolveTlsOptions({ HOST: "relay.example.com" });
+    expect(r).toEqual({ options: {}, verified: true, source: "system" });
   });
 
   it("honors the explicit insecure flag", () => {
     const r = resolveTlsOptions({ YAPR_INSECURE: "1" });
     expect(r.verified).toBe(false);
     expect(r.source).toBe("insecure-explicit");
+    expect(r.pins).toBeUndefined();
+  });
+});
+
+describe("matchesPin", () => {
+  it("accepts only a key whose SHA-256 is pinned", async () => {
+    const { generateKeyPairSync, createHash } = await import("node:crypto");
+    const der = generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "der" });
+    const pin = createHash("sha256").update(der).digest("base64");
+    expect(matchesPin(der, [pin])).toBe(true);
+    expect(matchesPin(der, STAGING_KEY_PINS)).toBe(false);
+    expect(matchesPin(undefined, [pin])).toBe(false);
   });
 });
 
