@@ -56,11 +56,16 @@ export function resolveEndpoint(env: NodeJS.ProcessEnv = process.env): Endpoint 
 }
 
 /**
- * SHA-256 of the staging relay's public key (DER SPKI, base64). Its cert is
- * self-signed with no domain, so the client pins the key instead of trusting a
- * CA. List the next key here before rotating the relay onto it.
+ * SHA-256 (base64) of the staging relay's `getPeerCertificate().pubkey`. Its
+ * cert is self-signed with no domain, so the client pins the key instead of
+ * trusting a CA. List the next key here before rotating the relay onto it.
+ * Not openssl's SPKI pin: Node's `pubkey` for an EC key is the raw point, so
+ * compute pins with Node (connect, hash `pubkey`), not `openssl pkey -outform der`.
  */
-export const STAGING_KEY_PINS = ["2s3jQem/aQah+zGkfupdSnWOzw0OgAkqDJhzDRTWkhg="];
+export const STAGING_KEY_PINS = [
+  "2s3jQem/aQah+zGkfupdSnWOzw0OgAkqDJhzDRTWkhg=", // RSA dev key the relay runs today; drop once it's rotated
+  "gb7JaKwJtt4zGWdwK/eJgJ7lBOyWtL66iIFFrxqqmGM=", // dedicated P-256 staging key (yapr-server/certs/staging-*.pem)
+];
 
 export type TlsSource = "ca-file" | "pinned" | "system" | "insecure-explicit";
 export type TlsTrust = {
